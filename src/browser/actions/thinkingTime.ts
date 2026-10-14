@@ -299,12 +299,8 @@ function buildThinkingTimeExpression(
   const targetIsGpt56ModelLiteral = JSON.stringify(
     /(?:^|[^0-9])5[._ -]6(?:[^0-9]|$)/i.test(desiredModel ?? ""),
   );
-  // Astra resolves the gpt-6-pro request to this exact model-picker alias. Keep
-  // this deliberately narrow: a generic unknown model must not claim its
-  // version-prefixed effort pill whose ownership we cannot establish.
-  const targetIsAstraLatestLiteral = JSON.stringify(
-    (desiredModel ?? "").trim().toLowerCase() === "latest",
-  );
+  // GPT-6 requests require the exact checked model radio before reading or moving effort.
+  const targetIsGpt6Literal = JSON.stringify((desiredModel ?? "").trim() === "GPT-6");
 
   return `(async () => {
     ${buildClickDispatcher()}
@@ -315,7 +311,7 @@ function buildThinkingTimeExpression(
     const TARGET_LEVEL = ${targetLevelLiteral};
     const TARGET_MODEL_KIND = ${targetModelKindLiteral};
     const TARGET_IS_GPT56_MODEL = ${targetIsGpt56ModelLiteral};
-    const TARGET_IS_ASTRA_LATEST = ${targetIsAstraLatestLiteral};
+    const TARGET_IS_GPT6 = ${targetIsGpt6Literal};
 
     // Multilingual matchers: English level token + observed localized variants.
     const LEVEL_TOKENS = {
@@ -331,7 +327,7 @@ function buildThinkingTimeExpression(
     // "Instant"/"Pro" would look like a tier list. Keep it to target matching only.
     const TARGET_LEVEL_TOKENS = { ...LEVEL_TOKENS, pro: ['pro'] };
     const targetTokens = TARGET_LEVEL_TOKENS[TARGET_LEVEL] || [TARGET_LEVEL];
-    const normalizeAstraLabel = (value) =>
+    const normalizeModelPillLabel = (value) =>
       String(value ?? '')
         .normalize('NFC')
         .toLowerCase()
@@ -340,20 +336,9 @@ function buildThinkingTimeExpression(
         .split(String.fromCharCode(13)).join(' ')
         .split(String.fromCharCode(12)).join(' ')
         .split(' ').filter(Boolean).join(' ');
-    const isAstraLatestEffortPill = (label) =>
-      TARGET_IS_ASTRA_LATEST &&
-      Object.values(TARGET_LEVEL_TOKENS).some((tokens) =>
-        tokens.some((token) => {
-          // Do not use the generic matcher here: ownership needs an exact
-          // version prefix plus a known localized tier, not token containment.
-          const tier = normalizeAstraLabel(token);
-          const observed = normalizeAstraLabel(label);
-          return observed === '6 ' + tier || observed === '6' + tier;
-        }),
-      );
-    const isSolModelPillForLatest = (label) =>
-      TARGET_IS_ASTRA_LATEST &&
-      ['5.6 pro', '5.6pro', '5 6 pro'].includes(normalizeAstraLabel(label));
+    const isSolModelPillForGpt6 = (label) =>
+      TARGET_IS_GPT6 &&
+      ['5.6 pro', '5.6pro', '5 6 pro'].includes(normalizeModelPillLabel(label));
 
     const INITIAL_WAIT_MS = 150;
     const STEP_WAIT_MS = 200;
@@ -705,7 +690,7 @@ function buildThinkingTimeExpression(
       // Radix menu. Tie it to the actual composer trigger before treating it as
       // an effort control, so another open menu cannot satisfy a Pro request.
       if (
-        TARGET_IS_ASTRA_LATEST &&
+        TARGET_IS_GPT6 &&
         menu.getAttribute?.('aria-labelledby') === findModelButton()?.id &&
         menu.querySelector?.('[data-model-picker-view="simple"] [data-reasoning-slider="true"]')
       ) return true;
@@ -1117,16 +1102,16 @@ function buildThinkingTimeExpression(
         node?.getAttribute('data-active') === 'true' ||
         node?.getAttribute('data-model-picker-view') === 'simple';
       const simple = simpleView();
-      if (!simple || !isActiveSimple(simple) || !isVisible(simple)) return null;
-      if (TARGET_IS_ASTRA_LATEST && simple.getAttribute('data-model-picker-view') === 'simple') {
-        const checked = menu.querySelector?.('[data-model-picker-view] [role="menuitemradio"][aria-checked="true"]');
-        if (!['Latest', '最新', '최신'].includes((checked?.textContent ?? '').trim())) {
-          return failure('selection-unverified');
-        }
+      if (!simple || !isActiveSimple(simple) || !isVisible(simple)) {
+        return TARGET_IS_GPT6 ? failure('selection-unverified') : null;
       }
       const resolve = () => {
         const currentSimple = simpleView();
         if (!isActiveSimple(currentSimple)) return null;
+        if (TARGET_IS_GPT6) {
+          const checked = menu.querySelector?.('[data-model-picker-view] [role="menuitemradio"][aria-checked="true"]');
+          if ((checked?.textContent ?? '').normalize('NFC').trim() !== 'GPT-6') return null;
+        }
         const slider = currentSimple.querySelector('[data-model-reasoning-effort-slider]') ??
           currentSimple.querySelector('[data-model-picker-power-slider]');
         const control = slider?.closest?.('[role="menuitem"]');
@@ -1220,12 +1205,12 @@ function buildThinkingTimeExpression(
       '.__composer-pill-composite button.__composer-pill',
     ];
     const findComposerEffortPill = () => {
-      const currentAstraTrigger = findModelButton();
+      const currentGpt6Trigger = findModelButton();
       if (
-        TARGET_IS_ASTRA_LATEST &&
-        currentAstraTrigger?.matches?.('button[data-codex-intelligence-trigger="true"]') &&
-        isVisible(currentAstraTrigger)
-      ) return currentAstraTrigger;
+        TARGET_IS_GPT6 &&
+        currentGpt6Trigger?.matches?.('button[data-codex-intelligence-trigger="true"]') &&
+        isVisible(currentGpt6Trigger)
+      ) return currentGpt6Trigger;
       const seen = new Set();
       let gpt56Fallback = null;
       for (const selector of COMPOSER_EFFORT_PILL_SELECTORS) {
@@ -1233,9 +1218,9 @@ function buildThinkingTimeExpression(
           if (seen.has(button) || !isVisible(button)) continue;
           seen.add(button);
           if (button.getAttribute?.('data-testid') === 'model-switcher-dropdown-button') continue;
-          // A 5.6 Pro model pill is not Astra Latest's 6-prefixed effort owner.
+          // A 5.6 Pro model pill is not GPT-6's effort owner.
           // Keep this rejection ahead of the generic compatibility matcher.
-          if (isSolModelPillForLatest(button.textContent ?? '')) continue;
+          if (isSolModelPillForGpt6(button.textContent ?? '')) continue;
           const label = normalize(
             (button.getAttribute?.('aria-label') ?? '') + ' ' +
             (button.getAttribute?.('data-testid') ?? '') + ' ' +
@@ -1245,11 +1230,6 @@ function buildThinkingTimeExpression(
             (TARGET_MODEL_KIND === 'pro' && hasToken(label, 'pro') && !hasToken(label, 'thinking')) ||
             (TARGET_MODEL_KIND === 'thinking' && hasToken(label, 'thinking') && !hasToken(label, 'pro')) ||
             (!TARGET_MODEL_KIND && hasToken(label, 'thinking')) ||
-            // Astra Latest prefixes a supported effort label with "6" (for
-            // example, "6 Pro" or textContent-concatenated "6Pro"). This is
-            // recognized only for the exact Latest target; selection still
-            // requires the direct slider's leading label and numeric ARIA proof.
-            isAstraLatestEffortPill(button.textContent ?? '') ||
             (button.matches?.('button.__composer-pill') && matchesAnyEffortLevel(label))
           ) {
             return button;
@@ -1336,7 +1316,7 @@ function buildThinkingTimeExpression(
         tokens.some((token) => normalize(token) === pillLabel),
       );
       const pillNamesEffortNotModel =
-        TARGET_IS_ASTRA_LATEST ||
+        TARGET_IS_GPT6 ||
         TARGET_IS_GPT56_MODEL ||
         (pillIsBareEffortTier && Boolean(document.querySelector(INTELLIGENCE_MENU_SELECTOR)));
       const composerModelKind =

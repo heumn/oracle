@@ -7,6 +7,7 @@ import { sessionStore, type SessionModelRun } from "../../src/sessionStore.js";
 import { applyConsultPreset } from "../../src/mcp/consultPresets.ts";
 import { consultInputSchema } from "../../src/mcp/types.ts";
 import { setOracleHomeDirOverrideForTest } from "../../src/oracleHome.js";
+import { resolveBrowserProvider, resolveRemoteBrowserModel } from "../../src/browser/provider.js";
 import {
   buildConsultBrowserConfig,
   buildConsultDryRunResolved,
@@ -263,10 +264,12 @@ describe("summarizeModelRunsForConsult", () => {
     },
   );
 
-  test("selects Latest through MCP including explicit strategy overrides", () => {
-    expect(
-      buildConsultBrowserConfig({ userConfig: {}, env: {}, runModel: "gpt-6-astra" }),
-    ).toMatchObject({ desiredModel: "Latest" });
+  test("selects GPT-6 through MCP including explicit strategy overrides", () => {
+    const config = buildConsultBrowserConfig({ userConfig: {}, env: {}, runModel: "gpt-6-astra" });
+    expect(config).toMatchObject({ desiredModel: "GPT-6" });
+    expect(resolveBrowserProvider(resolveRemoteBrowserModel(undefined, config.desiredModel))).toBe(
+      "chatgpt",
+    );
     expect(
       buildConsultBrowserConfig({
         userConfig: { browser: { modelStrategy: "current" } },
@@ -274,7 +277,7 @@ describe("summarizeModelRunsForConsult", () => {
         runModel: "gpt-6-astra",
         browserModelStrategy: "select",
       }),
-    ).toMatchObject({ desiredModel: "Latest", modelStrategy: "select" });
+    ).toMatchObject({ desiredModel: "GPT-6", modelStrategy: "select" });
   });
 
   test("marks only omitted MCP models as implicit defaults", () => {
@@ -392,7 +395,7 @@ describe("summarizeModelRunsForConsult", () => {
     });
 
     expect(config).toMatchObject({
-      desiredModel: "Latest",
+      desiredModel: "GPT-6",
       thinkingTime: "pro",
     });
   });

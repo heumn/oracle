@@ -100,6 +100,7 @@ const evaluateMenuModelSelectionExpression = async (
     | { label: string; testId?: string; selectedButtonLabel?: string }
     | Array<{ label: string; testId?: string; selectedButtonLabel?: string }>,
   extraMenus: unknown[] = [],
+  modernCheckedModel?: string,
 ): Promise<unknown> => {
   class FakeEventTarget {
     dispatchEvent(_event: unknown): boolean {
@@ -112,7 +113,7 @@ const evaluateMenuModelSelectionExpression = async (
       public textContent: string,
       private readonly attributes: Record<string, string> = {},
       private readonly children: readonly FakeElement[] = [],
-      private readonly onDispatch?: () => void,
+      private readonly onDispatch?: (event: unknown) => void,
     ) {
       super();
     }
@@ -124,7 +125,34 @@ const evaluateMenuModelSelectionExpression = async (
       this.attributes[name] = value;
     }
 
+    get id(): string {
+      return this.attributes.id ?? "";
+    }
+
+    get innerText(): string {
+      return this.textContent.replaceAll("Thinking effort", "");
+    }
+
+    getBoundingClientRect(): { width: number; height: number } {
+      return { width: 40, height: 20 };
+    }
+
     querySelector(selector: string): FakeElement | null {
+      if (modernCheckedModel) {
+        const descendants = this.querySelectorAll("");
+        if (selector === "[data-model-picker-view]") {
+          return descendants.find((child) => child.getAttribute("data-model-picker-view")) ?? null;
+        }
+        if (selector.includes('[data-model-picker-view] [role="menuitemradio"]')) {
+          return (
+            descendants.find(
+              (child) =>
+                child.getAttribute("role") === "menuitemradio" &&
+                child.getAttribute("aria-checked") === "true",
+            ) ?? null
+          );
+        }
+      }
       if (selector.includes("model-switcher-")) {
         return (
           this.children.find((child) =>
@@ -136,6 +164,9 @@ const evaluateMenuModelSelectionExpression = async (
     }
 
     querySelectorAll(_selector: string): FakeElement[] {
+      if (modernCheckedModel) {
+        return this.children.flatMap((child) => [child, ...child.querySelectorAll(_selector)]);
+      }
       return [...this.children];
     }
 
@@ -144,7 +175,7 @@ const evaluateMenuModelSelectionExpression = async (
     }
 
     override dispatchEvent(event: unknown): boolean {
-      this.onDispatch?.();
+      this.onDispatch?.(event);
       return super.dispatchEvent(event);
     }
   }
@@ -160,22 +191,45 @@ const evaluateMenuModelSelectionExpression = async (
   }
 
   const expression = buildModelSelectionExpressionForTest(targetModel);
-  const modelButton = new FakeElement("ChatGPT", {
-    "data-testid": "model-switcher-dropdown-button",
-  });
+  let menuOpen = !modernCheckedModel;
+  const modelButton = modernCheckedModel
+    ? new FakeElement(
+        modernCheckedModel === "GPT-6" ? "Thinking effortPro" : "Thinking effort5.6 Pro",
+        {
+          id: "current-model-trigger",
+          "aria-label": "Select ChatGPT model",
+          "data-codex-intelligence-trigger": "true",
+          "aria-haspopup": "menu",
+          "aria-expanded": "false",
+          "data-selected-reasoning-effort": "medium",
+        },
+        [],
+        (event) => {
+          if ((event as FakeMouseEvent).type !== "click") return;
+          menuOpen = !menuOpen;
+          modelButton.setAttribute("aria-expanded", String(menuOpen));
+          modelButton.textContent = menuOpen
+            ? "Thinking effortThinking effort"
+            : "Thinking effortPro";
+        },
+      )
+    : new FakeElement("ChatGPT", { "data-testid": "model-switcher-dropdown-button" });
   const options = Array.isArray(option) ? option : [option];
   const modelOptions = options.map(
     (item) =>
       new FakeElement(
         item.label,
         item.selectedButtonLabel
-          ? { role: "menuitemradio", "aria-checked": "false" }
+          ? {
+              role: "menuitemradio",
+              "aria-checked": modernCheckedModel === item.label ? "true" : "false",
+            }
           : item.testId
             ? { "data-testid": item.testId }
             : {},
         [],
         () => {
-          modelButton.textContent = item.selectedButtonLabel ?? item.label;
+          if (!modernCheckedModel) modelButton.textContent = item.selectedButtonLabel ?? item.label;
           if (item.selectedButtonLabel) {
             for (const candidate of modelOptions) {
               candidate.setAttribute(
@@ -187,10 +241,21 @@ const evaluateMenuModelSelectionExpression = async (
         },
       ),
   );
+  // Mirrors the 2026-10-14 capture: simple view, effort-only toggle, inert model radios with non-zero rects.
+  const modelPanel = new FakeElement("", { "aria-hidden": "true", inert: "" }, modelOptions);
+  const toggle = new FakeElement("Pro", {
+    role: "menuitem",
+    "aria-label": "Select model",
+    "data-model-picker-view-toggle": "true",
+  });
+  const simpleView = new FakeElement("", { "data-model-picker-view": "simple" }, [
+    toggle,
+    modelPanel,
+  ]);
   const menu = new FakeElement(
     options.map((item) => item.label).join(" "),
-    { role: "menu" },
-    modelOptions,
+    { role: "menu", ...(modernCheckedModel ? { "aria-labelledby": modelButton.id } : {}) },
+    modernCheckedModel ? [simpleView] : modelOptions,
   );
   const menus = [...extraMenus, menu];
   const documentStub = {
@@ -198,17 +263,17 @@ const evaluateMenuModelSelectionExpression = async (
       if (selector.includes("model-switcher-dropdown-button")) {
         return modelButton;
       }
-      if (selector.includes("composer-model-picker-slider-advanced-view")) {
+      if (!modernCheckedModel && selector.includes("composer-model-picker-slider-advanced-view")) {
         return modelOptions.find((item) => item.getAttribute("aria-checked") === "true") ?? null;
       }
       if (selector.includes('role="menu"') || selector.includes("data-radix")) {
-        return menu;
+        return menuOpen ? menu : null;
       }
       return null;
     },
     querySelectorAll: (selector: string) => {
       if (selector.includes('role="menu"') || selector.includes("data-radix")) {
-        return menus;
+        return menuOpen ? menus : [];
       }
       return [];
     },
@@ -931,7 +996,7 @@ const evaluateConfiguredModelSelectionExpression = async (
       configurationOpen = true;
     },
   );
-  const topMenu = new FakeElement("Latest 5.5 Thinking Configure", { role: "menu" }, [
+  const topMenu = new FakeElement("GPT-6 5.5 Thinking Configure", { role: "menu" }, [
     currentThinking,
     configure,
   ]);
@@ -1350,54 +1415,101 @@ describe("browser model selection matchers", () => {
     ).toEqual({ status: "already-selected", label: "GPT-5.6 Sol" });
   });
 
-  it("accepts a GPT-6 composer pill as the selected Latest model", () => {
-    expect(evaluateImmediateModelSelectionExpression("Latest", "6 Pro")).toEqual({
+  it("verifies the current hidden-measurement picker from its checked GPT-6 radio", () => {
+    expect(evaluateImmediateModelSelectionExpression("GPT-6", "Pro", "", "", "GPT-6")).toEqual({
       status: "already-selected",
-      label: "Latest",
+      label: "GPT-6",
     });
   });
 
-  it("verifies the current hidden-measurement picker from its checked Latest radio", () => {
-    expect(evaluateImmediateModelSelectionExpression("Latest", "Pro", "", "", "Latest")).toEqual({
-      status: "already-selected",
-      label: "Latest",
-    });
-  });
-
-  it("does not report Latest as selected while GPT-5.6 Sol is the active model", () => {
-    expect(evaluateImmediateModelSelectionExpression("Latest", "5.6 Pro")).toBeInstanceOf(Promise);
-    expect(evaluateImmediateModelSelectionExpression("Latest", "GPT-5.6 Sol")).toBeInstanceOf(
-      Promise,
-    );
-  });
-
-  it.each(["最新", "최신"])(
-    "matches the exact localized Latest radio %s without accepting GPT-5.6 Sol",
-    async (label) => {
-      const { labelTokens } = buildModelMatchersLiteralForTest("Latest");
-      expect(labelTokens).toContain(label);
+  it.each(["GPT-6", "GPT-5.6 Sol"])(
+    "opens the current picker and verifies GPT-6 when %s was checked",
+    async (checkedModel) => {
+      const result = await evaluateMenuModelSelectionExpression(
+        "GPT-6",
+        [
+          { label: "GPT-6", selectedButtonLabel: "Pro" },
+          { label: "GPT-5.6 Sol", selectedButtonLabel: "5.6 Pro" },
+          { label: "GPT-5.5Leaving on October 14", selectedButtonLabel: "5.5 Pro" },
+        ],
+        [],
+        checkedModel,
+      );
+      const status = checkedModel === "GPT-6" ? "already-selected" : "switched";
+      expect(result).toEqual({ status, label: "GPT-6" });
+      const runtime = { evaluate: vi.fn().mockResolvedValue({ result: { value: result } }) };
       await expect(
-        evaluateMenuModelSelectionExpression("Latest", {
-          label,
-          selectedButtonLabel: "6 Pro",
-        }),
-      ).resolves.toMatchObject({ status: "switched", label });
-      await expect(
-        evaluateMenuModelSelectionExpression("Latest", { label: "GPT-5.6 Sol" }),
-      ).resolves.toMatchObject({ status: "option-not-found" });
+        ensureModelSelection(
+          runtime as never,
+          "GPT-6",
+          vi.fn(() => undefined),
+        ),
+      ).resolves.toMatchObject({
+        status,
+        resolvedLabel: "GPT-6",
+        verified: true,
+      });
     },
   );
 
-  it("accepts only exact localized Latest evidence after selection", () => {
-    expect(() => assertResolvedModelSelectionForTest("Latest", "最新")).not.toThrow();
-    expect(() => assertResolvedModelSelectionForTest("Latest", "최신")).not.toThrow();
-    expect(() => assertResolvedModelSelectionForTest("Latest", "최신 아님")).toThrow(
-      /requires GPT-6 Astra/,
-    );
-    expect(() => assertResolvedModelSelectionForTest("Latest", "Latest")).not.toThrow();
-    expect(() => assertResolvedModelSelectionForTest("Latest", "GPT-5.6 Sol")).toThrow(
-      /requires GPT-6 Astra/,
-    );
+  it.each(["Pro", "6 Pro", "5.6 Pro", "GPT-6", "GPT-5.6 Sol"])(
+    "does not verify GPT-6 from the closed pill %s",
+    (label) => {
+      expect(evaluateImmediateModelSelectionExpression("GPT-6", label)).toBeInstanceOf(Promise);
+    },
+  );
+
+  it("matches the GPT-6 radio after trimming its text", async () => {
+    await expect(
+      evaluateMenuModelSelectionExpression("GPT-6", {
+        label: " \nGPT-6\t",
+        selectedButtonLabel: "Pro",
+      }),
+    ).resolves.toEqual({ status: "switched", label: "GPT-6" });
+  });
+
+  it("does not report GPT-6 as selected while GPT-5.6 Sol is checked", () => {
+    expect(
+      evaluateImmediateModelSelectionExpression("GPT-6", "Pro", "", "", "GPT-5.6 Sol"),
+    ).toBeInstanceOf(Promise);
+  });
+
+  it.each([
+    "GPT-5.6 Sol",
+    "GPT-5.5Leaving on October 14",
+    "Pro",
+    "Latest",
+    "最新",
+    "최신",
+    "GPT-6 Pro",
+    "gpt-6",
+  ])("does not match %s for the GPT-6 target", async (label) => {
+    await expect(
+      evaluateMenuModelSelectionExpression("GPT-6", { label, selectedButtonLabel: "Pro" }),
+    ).resolves.toMatchObject({ status: "option-not-found" });
+  });
+
+  it("does not match a non-radio row even if it is labelled GPT-6", async () => {
+    await expect(
+      evaluateMenuModelSelectionExpression("GPT-6", { label: "GPT-6" }),
+    ).resolves.toMatchObject({ status: "option-not-found" });
+  });
+
+  it("accepts only exact GPT-6 evidence after selection", () => {
+    expect(() => assertResolvedModelSelectionForTest("GPT-6", "GPT-6")).not.toThrow();
+    for (const label of [
+      "Latest",
+      "最新",
+      "최신",
+      "GPT-5.6 Sol",
+      "Pro",
+      "6 Pro",
+      "GPT-6 Pro",
+      "gpt-6",
+      " GPT-6 ",
+    ]) {
+      expect(() => assertResolvedModelSelectionForTest("GPT-6", label)).toThrow(/requires GPT-6\./);
+    }
   });
 
   it("includes real pointer coordinates when opening version submenus", () => {
@@ -1647,13 +1759,8 @@ describe("browser model selection matchers", () => {
     expect(result).toEqual({ status: "already-selected", label: "Thinking" });
   });
 
-  it("reports the composer pill for a Latest target under the current strategy", () => {
-    // No checked advanced radio and no picker button: must resolve on the pill without throwing.
-    expect(evaluateNoModelButtonExpression("Latest", "current", "6Pro")).toEqual({
-      status: "already-selected",
-      label: "6Pro",
-    });
-    expect(evaluateNoModelButtonExpression("Latest", "current")).toEqual({
+  it("allows the current strategy without GPT-6 evidence", () => {
+    expect(evaluateNoModelButtonExpression("GPT-6", "current")).toEqual({
       status: "already-selected",
       label: null,
     });

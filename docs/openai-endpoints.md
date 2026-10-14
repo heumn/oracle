@@ -111,7 +111,9 @@ Oracle supports Astra's `low`, `medium`, `high`, `xhigh`, and `max` efforts and
 rejects `none` before inference. The default effort is `xhigh`; Pro is enabled
 only with `--reasoning-mode pro` and retains the long-running behavior above.
 The default model is unchanged. Browser selection maps this model to ChatGPT's
-`Latest` radio; `gpt-6-pro` additionally requests verified Pro effort. That Pro
+exact `GPT-6` radio; `gpt-6-pro` additionally requests verified Pro effort. Model
+verification requires the checked radio, not the effort-only composer pill. Pro
+effort requires both the leading announcement label and numeric slider position. That Pro
 alias is browser-only: API calls use the exact model ID and reasoning mode above.
 The existing `current` and `ignore` strategies remain available: they retain the
 active ChatGPT model without verifying that it is Astra. CLI and MCP both honor

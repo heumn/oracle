@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import { ensureModelSelection } from "../../src/browser/actions/modelSelection.js";
 import type { ChromeClient } from "../../src/browser/types.js";
 
-test.each(["GPT-5.6 Sol", "6 Pro", "Latest", "最新", "최신"])(
+test.each(["GPT-5.6 Sol", "GPT-6"])(
   "warns before an implicit switch from %s without changing the target",
   async (label) => {
     const events: string[] = [];

@@ -341,6 +341,8 @@ describe("inferModelFromLabel", () => {
 
   test("infers the documented GPT-6 aliases and keeps the browser-only Pro alias", () => {
     expect(inferModelFromLabel("gpt-6")).toBe("gpt-6-astra");
+    expect(inferModelFromLabel("GPT-6")).toBe("gpt-6-astra");
+    expect(inferModelFromLabel("GPT 6")).toBe("gpt-6-astra");
     expect(inferModelFromLabel("gpt-6-astra")).toBe("gpt-6-astra");
     expect(inferModelFromLabel("GPT-6 Astra")).toBe("gpt-6-astra");
     expect(inferModelFromLabel("latest")).toBe("gpt-6-astra");
@@ -349,7 +351,7 @@ describe("inferModelFromLabel", () => {
     expect(inferModelFromLabel("GPT-6 Pro")).toBe("gpt-6-pro");
   });
 
-  test("does not treat unknown gpt-6-* ids as the Latest alias", () => {
+  test("does not treat unknown gpt-6-* ids as the GPT-6 alias", () => {
     expect(inferModelFromLabel("gpt-6-codex")).toBe("gpt-5.1-codex");
     expect(inferModelFromLabel("gpt-6-custom")).not.toMatch(/^gpt-6/);
     expect(inferModelFromLabel("gpt-6-astra-mini")).not.toMatch(/^gpt-6/);

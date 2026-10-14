@@ -3,6 +3,7 @@ import { runBrowserSessionExecution } from "../../src/browser/sessionRunner.js";
 import { createRemoteBrowserExecutor } from "../../src/remote/client.js";
 import { createRemoteServer } from "../../src/remote/server.js";
 import { resolveBrowserExecutor } from "../../src/browser/executor.js";
+import { resolveBrowserProvider, resolveRemoteBrowserModel } from "../../src/browser/provider.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
@@ -45,6 +46,30 @@ const assemblePrompt = async () => ({
 beforeEach(() => vi.clearAllMocks());
 
 describe("browser provider routing", () => {
+  test("routes the GPT-6 picker label to ChatGPT without a canonical model", async () => {
+    const model = resolveRemoteBrowserModel(undefined, "GPT-6")!;
+    expect(model).toBe("GPT-6");
+    expect(resolveBrowserProvider(model)).toBe("chatgpt");
+    await expect(resolveBrowserExecutor({ model })).resolves.toBe(providers.chatgpt);
+  });
+
+  test("logs the GPT-6 target separately from the requested Pro alias", async () => {
+    const log = vi.fn();
+    await runBrowserSessionExecution(
+      {
+        runOptions: { prompt: "fixture", model: "gpt-6-pro" },
+        browserConfig: { desiredModel: "GPT-6", thinkingTime: "pro" },
+        cwd: process.cwd(),
+        log,
+      },
+      { assemblePrompt },
+    );
+    expect(providers.chatgpt).toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining("Launching browser mode (target=GPT-6; requested=gpt-6-pro)"),
+    );
+  });
+
   test("rejects unknown local providers without running ChatGPT", async () => {
     await expect(
       runBrowserSessionExecution(

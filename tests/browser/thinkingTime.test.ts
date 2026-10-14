@@ -3128,31 +3128,62 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
     return { ...dom, thumb, announcement, control, simple, keys };
   }
 
-  function buildCurrentAstraPicker(currentIndex: number, checkedModel = "Latest") {
-    const dom = buildDirectSlider(currentIndex);
+  // Mirrors the 2026-10-14 capture, including the hidden radios and misleading trigger effort attribute.
+  function buildCurrentGpt6Picker(
+    currentIndex: number,
+    checkedModel = "GPT-6",
+    labels?: string[],
+    maximum = 4,
+  ) {
+    const dom = buildDirectSlider(currentIndex, labels, maximum);
     const trigger = new Node("Thinking effortThinking effort", {
       id: "current-model-trigger",
+      "aria-label": "Select ChatGPT model",
       "data-codex-intelligence-trigger": "true",
+      "data-selected-reasoning-effort": "medium",
       "aria-haspopup": "menu",
       "aria-expanded": "true",
     });
-    const simple = new Node("", { "data-model-picker-view": "simple" }, [dom.control]);
-    const latest = new Node("Latest", {
+    const gpt6 = new Node("GPT-6", {
       role: "menuitemradio",
-      "aria-checked": checkedModel === "Latest" ? "true" : "false",
+      "aria-checked": checkedModel === "GPT-6" ? "true" : "false",
+      "data-model-selected": checkedModel === "GPT-6" ? "true" : "false",
     });
     const sol = new Node("GPT-5.6 Sol", {
       role: "menuitemradio",
       "aria-checked": checkedModel === "GPT-5.6 Sol" ? "true" : "false",
     });
-    const menu = new Node("6 Pro", { role: "menu", "aria-labelledby": trigger.id }, [
-      simple,
-      latest,
+    const gpt55 = new Node("GPT-5.5Leaving on October 14", {
+      role: "menuitemradio",
+      "aria-checked": "false",
+    });
+    const modelPanel = new Node("", { "aria-hidden": "true", inert: "", "data-active": "false" }, [
+      gpt6,
       sol,
+      gpt55,
     ]);
+    const toggle = new Node(checkedModel === "GPT-6" ? "Pro" : "5.6Pro", {
+      role: "menuitem",
+      "aria-label": "Select model",
+      "data-model-picker-view-toggle": "true",
+    });
+    const hint = new Node("Use Left and Right arrow keys to adjust power", { id: "slider-hint" });
+    dom.announcement.setAttribute("role", "status");
+    dom.announcement.setAttribute("aria-live", "polite");
+    dom.announcement.setAttribute("id", "slider-announcement");
+    dom.control.setAttribute("aria-describedby", "slider-announcement slider-hint");
+    const activePanel = new Node("", { "aria-hidden": "false", "data-active": "true" }, [
+      toggle,
+      dom.announcement,
+      hint,
+      dom.control,
+    ]);
+    const simple = new Node("", { "data-model-picker-view": "simple" }, [activePanel, modelPanel]);
+    const menu = new Node("", { role: "menu", "aria-labelledby": trigger.id }, [simple]);
     const documentStub = {
       body: new Node(""),
-      getElementById: (id: string) => (id === "slider-announcement" ? dom.announcement : null),
+      getElementById: (id: string) =>
+        id === "slider-announcement" ? dom.announcement : id === "slider-hint" ? hint : null,
       querySelector: (selector: string) =>
         selector.includes("data-codex-intelligence-trigger") ? trigger : null,
       querySelectorAll: (selector: string) =>
@@ -3166,12 +3197,12 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
     const currentSlider = new Node("", { "data-model-picker-power-slider": "" }, [dom.thumb]);
     currentSlider.closest = () => dom.control;
     dom.control.children.push(currentSlider);
-    return { ...dom, documentStub, trigger, menu };
+    return { ...dom, documentStub, trigger, menu, gpt6, sol };
   }
 
-  it("verifies the current GPT-6 Pro picker from Latest radio and Pro slider", async () => {
-    const dom = buildCurrentAstraPicker(4);
-    await expect(run(dom.documentStub, "pro", "Latest")).resolves.toEqual({
+  it("verifies the current GPT-6 Pro picker from GPT-6 radio and Pro slider", async () => {
+    const dom = buildCurrentGpt6Picker(4);
+    await expect(run(dom.documentStub, "pro", "GPT-6")).resolves.toEqual({
       status: "already-selected",
       label: "Pro",
     });
@@ -3179,23 +3210,68 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
   });
 
   it("moves the current GPT-6 slider to Pro and rejects a checked Sol radio", async () => {
-    const medium = buildCurrentAstraPicker(1);
-    await expect(run(medium.documentStub, "pro", "Latest")).resolves.toEqual({
+    const medium = buildCurrentGpt6Picker(1);
+    await expect(run(medium.documentStub, "pro", "GPT-6")).resolves.toEqual({
       status: "switched",
       label: "Pro",
     });
-    expect(medium.keys).toContain("ArrowRight");
+    expect(medium.keys).toEqual(["ArrowRight", "ArrowRight", "ArrowRight"]);
 
-    const wrongModel = buildCurrentAstraPicker(4, "GPT-5.6 Sol");
-    await expect(run(wrongModel.documentStub, "pro", "Latest")).resolves.toMatchObject({
+    const wrongModel = buildCurrentGpt6Picker(4, "GPT-5.6 Sol");
+    await expect(run(wrongModel.documentStub, "pro", "GPT-6")).resolves.toMatchObject({
       status: "selection-unverified",
     });
+    expect(wrongModel.keys).toEqual([]);
   });
 
+  it("moves the GPT-6 slider from Pro to Instant for light effort", async () => {
+    const dom = buildCurrentGpt6Picker(4);
+    await expect(run(dom.documentStub, "light", "GPT-6")).resolves.toEqual({
+      status: "switched",
+      label: "Instant",
+    });
+    expect(dom.keys).toEqual(["ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowLeft"]);
+  });
+
+  it("stops moving the slider if GPT-5.6 Sol becomes checked", async () => {
+    const dom = buildCurrentGpt6Picker(1);
+    const dispatch = dom.control.dispatchEvent.bind(dom.control);
+    dom.control.dispatchEvent = (event: unknown) => {
+      dom.gpt6.setAttribute("aria-checked", "false");
+      dom.sol.setAttribute("aria-checked", "true");
+      return dispatch(event);
+    };
+    await expect(run(dom.documentStub, "pro", "GPT-6")).resolves.toMatchObject({
+      status: "selection-unverified",
+    });
+    expect(dom.keys).toEqual(["ArrowRight"]);
+  });
+
+  it("requires a checked GPT-6 radio even when Pro is announced at 4/4", async () => {
+    const dom = buildCurrentGpt6Picker(4);
+    dom.gpt6.setAttribute("aria-checked", "false");
+    await expect(run(dom.documentStub, "pro", "GPT-6")).resolves.toMatchObject({
+      status: "selection-unverified",
+    });
+    expect(dom.keys).toEqual([]);
+  });
+
+  it.each(["Latest", "最新", "최신", "Pro", "GPT-6 Pro"])(
+    "rejects checked %s as the GPT-6 effort owner",
+    async (label) => {
+      const dom = buildCurrentGpt6Picker(1);
+      dom.gpt6.textContent = label;
+      await expect(run(dom.documentStub, "pro", "GPT-6")).resolves.toMatchObject({
+        status: "selection-unverified",
+      });
+      expect(dom.keys).toEqual([]);
+    },
+  );
+
   it("verifies Extra High already selected on the four-tier slider", async () => {
-    const dom = buildDirectSlider(3, undefined, 3);
+    const dom = buildCurrentGpt6Picker(3, "GPT-6", undefined, 3);
     dom.announcement.textContent = "Extra High, 4 of 4";
-    await expect(run(dom.documentStub, "extra-high", "Latest")).resolves.toEqual({
+    await expect(run(dom.documentStub, "extra-high", "GPT-6")).resolves.toEqual({
       status: "already-selected",
       label: "Extra High",
     });
@@ -3203,8 +3279,8 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
   });
 
   it("moves to Extra High on the four-tier slider", async () => {
-    const dom = buildDirectSlider(1, undefined, 3);
-    await expect(run(dom.documentStub, "extra-high", "Latest")).resolves.toEqual({
+    const dom = buildCurrentGpt6Picker(1, "GPT-6", undefined, 3);
+    await expect(run(dom.documentStub, "extra-high", "GPT-6")).resolves.toEqual({
       status: "switched",
       label: "Extra High",
     });
@@ -3212,8 +3288,8 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
   });
 
   it("rejects unavailable Pro without input on the four-tier slider", async () => {
-    const dom = buildDirectSlider(3, undefined, 3);
-    await expect(run(dom.documentStub, "pro", "Latest")).resolves.toMatchObject({
+    const dom = buildCurrentGpt6Picker(3, "GPT-6", undefined, 3);
+    await expect(run(dom.documentStub, "pro", "GPT-6")).resolves.toMatchObject({
       status: "option-disabled",
       label: "Pro",
       notice: expect.stringContaining("four-tier"),
@@ -3231,22 +3307,22 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
   ])(
     "rejects contradictory or unknown slider range %s..%s at %s (%s)",
     async (min, max, now, label) => {
-      const dom = buildDirectSlider(3);
+      const dom = buildCurrentGpt6Picker(3);
       dom.thumb.setAttribute("aria-valuemin", min);
       dom.thumb.setAttribute("aria-valuemax", max);
       dom.thumb.setAttribute("aria-valuenow", now);
       dom.announcement.textContent = label;
-      expect((await run(dom.documentStub, "extra-high", "Latest")).status).toBe(
+      expect((await run(dom.documentStub, "extra-high", "GPT-6")).status).toBe(
         "selection-unverified",
       );
       expect(dom.keys).toEqual([]);
     },
   );
 
-  it("selects Pro from the observed Japanese 極高 tier for Astra Latest", async () => {
-    const dom = buildDirectSlider(3, ["Instant", "Medium", "High", "極高", "Pro"]);
+  it("selects Pro from the observed Japanese 極高 tier for GPT-6", async () => {
+    const dom = buildCurrentGpt6Picker(3, "GPT-6", ["Instant", "Medium", "High", "極高", "Pro"]);
     dom.announcement.textContent = "極高、5件中4件目。";
-    await expect(run(dom.documentStub, "pro", "Latest")).resolves.toEqual({
+    await expect(run(dom.documentStub, "pro", "GPT-6")).resolves.toEqual({
       status: "switched",
       label: "Pro",
     });
@@ -3272,35 +3348,13 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
     expect(dom.keys).toEqual([]);
   });
 
-  it("recognizes Astra Latest's exact 6-prefixed effort owner and selects Pro through the direct slider", async () => {
-    const dom = buildDirectSlider(2);
-    dom.pill.textContent = "6 High";
-
-    await expect(run(dom.documentStub, "pro", "Latest")).resolves.toEqual({
-      status: "switched",
-      label: "Pro",
-    });
-    expect(dom.keys).toEqual(["ArrowRight", "ArrowRight"]);
-  });
-
-  it("recognizes Astra Latest's Japanese 6-prefixed effort owner", async () => {
-    const dom = buildDirectSlider(3, ["最速", "中程度", "高い", "非常に高い", "Pro"]);
-    dom.pill.textContent = "6\n非常に高い";
-
-    await expect(run(dom.documentStub, "pro", "Latest")).resolves.toEqual({
-      status: "switched",
-      label: "Pro",
-    });
-    expect(dom.keys).toEqual(["ArrowRight"]);
-  });
-
-  it.each(["6未知", "5.6 Pro"])(
-    "does not claim %s as Astra Latest's effort owner",
+  it.each(["5.6 Pro", "5.6Pro", "5 6 Pro"])(
+    "does not claim %s as GPT-6's effort owner",
     async (pillText) => {
       const dom = buildDirectSlider(2);
       dom.pill.textContent = pillText;
 
-      expect((await run(dom.documentStub, "pro", "Latest")).status).toBe("chip-not-found");
+      expect((await run(dom.documentStub, "pro", "GPT-6")).status).toBe("chip-not-found");
       expect(dom.keys).toEqual([]);
     },
   );
