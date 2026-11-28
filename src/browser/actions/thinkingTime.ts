@@ -1196,9 +1196,6 @@ function buildThinkingTimeExpression(
       return finish(failure('selection-unverified'));
     };
 
-    // Current ChatGPT exposes a standalone Pro or Thinking composer pill whose
-    // controlled menu contains the effort levels. Prefer this ownership boundary
-    // before probing older model-picker layouts.
     const COMPOSER_EFFORT_PILL_SELECTORS = [
       'form button.__composer-pill',
       '[data-testid="composer-footer-actions"] button.__composer-pill',
@@ -1208,8 +1205,9 @@ function buildThinkingTimeExpression(
       const currentGpt6Trigger = findModelButton();
       if (
         TARGET_IS_GPT6 &&
-        currentGpt6Trigger?.matches?.('button[data-codex-intelligence-trigger="true"]') &&
-        isVisible(currentGpt6Trigger)
+        currentGpt6Trigger?.matches?.('button[aria-haspopup="menu"]') &&
+        isVisible(currentGpt6Trigger) &&
+        !isSolModelPillForGpt6(currentGpt6Trigger.textContent ?? '')
       ) return currentGpt6Trigger;
       const seen = new Set();
       let gpt56Fallback = null;

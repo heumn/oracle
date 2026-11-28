@@ -97,7 +97,7 @@ export const SEND_BUTTON_SELECTORS = [
 ];
 export const SEND_BUTTON_SELECTOR = SEND_BUTTON_SELECTORS[0];
 export const MODEL_BUTTON_SELECTOR =
-  '[data-testid="model-switcher-dropdown-button"], button.__composer-pill[aria-haspopup="menu"], button[data-codex-intelligence-trigger="true"][aria-haspopup="menu"], button[aria-label="Select ChatGPT model"]';
+  '[data-testid="model-switcher-dropdown-button"], button.__composer-pill[aria-haspopup="menu"], button[data-codex-intelligence-trigger="true"][aria-haspopup="menu"], button[data-composer-navigation-target="reasoning"][aria-haspopup="menu"], button[aria-label="Select ChatGPT model"]';
 export const COMPOSER_MODEL_SIGNAL_SELECTOR = '[data-testid="composer-footer-actions"]';
 export const COPY_BUTTON_SELECTOR =
   'button[data-testid="copy-turn-action-button"]:not([data-markdown-copy] *), button[aria-label="Copy"]:not([data-markdown-copy] *)';

@@ -194,11 +194,14 @@ const evaluateMenuModelSelectionExpression = async (
   let menuOpen = !modernCheckedModel;
   const modelButton = modernCheckedModel
     ? new FakeElement(
-        modernCheckedModel === "GPT-6" ? "Thinking effortPro" : "Thinking effort5.6 Pro",
+        "Thinking effort",
         {
+          type: "button",
           id: "current-model-trigger",
+          "aria-controls": "current-model-menu",
+          "data-state": "closed",
           "aria-label": "Select ChatGPT model",
-          "data-codex-intelligence-trigger": "true",
+          "data-composer-navigation-target": "reasoning",
           "aria-haspopup": "menu",
           "aria-expanded": "false",
           "data-selected-reasoning-effort": "medium",
@@ -208,9 +211,7 @@ const evaluateMenuModelSelectionExpression = async (
           if ((event as FakeMouseEvent).type !== "click") return;
           menuOpen = !menuOpen;
           modelButton.setAttribute("aria-expanded", String(menuOpen));
-          modelButton.textContent = menuOpen
-            ? "Thinking effortThinking effort"
-            : "Thinking effortPro";
+          modelButton.setAttribute("data-state", menuOpen ? "open" : "closed");
         },
       )
     : new FakeElement("ChatGPT", { "data-testid": "model-switcher-dropdown-button" });
@@ -223,6 +224,7 @@ const evaluateMenuModelSelectionExpression = async (
           ? {
               role: "menuitemradio",
               "aria-checked": modernCheckedModel === item.label ? "true" : "false",
+              ...(modernCheckedModel === item.label ? { "data-model-selected": "true" } : {}),
             }
           : item.testId
             ? { "data-testid": item.testId }
@@ -241,9 +243,9 @@ const evaluateMenuModelSelectionExpression = async (
         },
       ),
   );
-  // Mirrors the 2026-10-14 capture: simple view, effort-only toggle, inert model radios with non-zero rects.
+  // Mirrors the 2026-11-28 capture: simple view, effort-only toggle, inert model radios with non-zero rects.
   const modelPanel = new FakeElement("", { "aria-hidden": "true", inert: "" }, modelOptions);
-  const toggle = new FakeElement("Pro", {
+  const toggle = new FakeElement("6Medium", {
     role: "menuitem",
     "aria-label": "Select model",
     "data-model-picker-view-toggle": "true",
@@ -254,13 +256,30 @@ const evaluateMenuModelSelectionExpression = async (
   ]);
   const menu = new FakeElement(
     options.map((item) => item.label).join(" "),
-    { role: "menu", ...(modernCheckedModel ? { "aria-labelledby": modelButton.id } : {}) },
+    {
+      role: "menu",
+      ...(modernCheckedModel
+        ? { id: "current-model-menu", "aria-labelledby": modelButton.id }
+        : {}),
+    },
     modernCheckedModel ? [simpleView] : modelOptions,
   );
   const menus = [...extraMenus, menu];
   const documentStub = {
     querySelector: (selector: string) => {
-      if (selector.includes("model-switcher-dropdown-button")) {
+      if (
+        modernCheckedModel
+          ? selector
+              .split(",")
+              .some(
+                (part) =>
+                  part.trim().startsWith("button[") &&
+                  [...part.matchAll(/\[([^=]+)="([^"]*)"\]/g)].every(
+                    ([, name, value]) => modelButton.getAttribute(name!) === value,
+                  ),
+              )
+          : selector.includes("model-switcher-dropdown-button")
+      ) {
         return modelButton;
       }
       if (!modernCheckedModel && selector.includes("composer-model-picker-slider-advanced-view")) {
@@ -1422,15 +1441,16 @@ describe("browser model selection matchers", () => {
     });
   });
 
-  it.each(["GPT-6", "GPT-5.6 Sol"])(
+  it.each(["GPT-6", "Latest", "GPT-6.2", "GPT-5.6 SolLeaving on December 23"])(
     "opens the current picker and verifies GPT-6 when %s was checked",
     async (checkedModel) => {
       const result = await evaluateMenuModelSelectionExpression(
         "GPT-6",
         [
+          { label: "Latest", selectedButtonLabel: "Pro" },
+          { label: "GPT-6.2", selectedButtonLabel: "Pro" },
           { label: "GPT-6", selectedButtonLabel: "Pro" },
-          { label: "GPT-5.6 Sol", selectedButtonLabel: "5.6 Pro" },
-          { label: "GPT-5.5Leaving on October 14", selectedButtonLabel: "5.5 Pro" },
+          { label: "GPT-5.6 SolLeaving on December 23", selectedButtonLabel: "5.6 Pro" },
         ],
         [],
         checkedModel,
@@ -2022,7 +2042,7 @@ describe("browser model selection matchers", () => {
     const expression = buildModelSelectionExpressionForTest("gpt-5.5-pro");
     expect(expression).toContain('data-testid="model-switcher-dropdown-button"');
     expect(expression).toContain("button.__composer-pill[aria-haspopup=");
-    expect(expression).toContain('button[data-codex-intelligence-trigger="true"]');
+    expect(expression).toContain('button[data-composer-navigation-target="reasoning"]');
     expect(expression).toContain("const findModelButton = () =>");
     expect(expression).toContain("button.__composer-pill')).find(looksLikeModelPill)");
   });

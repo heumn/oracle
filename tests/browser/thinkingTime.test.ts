@@ -2902,8 +2902,10 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
     }
 
     matches(selector: string): boolean {
-      if (selector.includes("data-codex-intelligence-trigger")) {
-        return this.attrs["data-codex-intelligence-trigger"] === "true";
+      if (selector.startsWith("button[")) {
+        return [...selector.matchAll(/\[([^=]+)="([^"]*)"\]/g)].every(
+          ([, name, value]) => this.getAttribute(name!) === value,
+        );
       }
       if (selector.includes("__composer-pill")) {
         return (this.attrs.class ?? "").includes("__composer-pill");
@@ -3128,7 +3130,7 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
     return { ...dom, thumb, announcement, control, simple, keys };
   }
 
-  // Mirrors the 2026-10-14 capture, including the hidden radios and misleading trigger effort attribute.
+  // Mirrors the 2026-11-28 capture, including the hidden radios and misleading trigger effort attribute.
   function buildCurrentGpt6Picker(
     currentIndex: number,
     checkedModel = "GPT-6",
@@ -3136,10 +3138,13 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
     maximum = 4,
   ) {
     const dom = buildDirectSlider(currentIndex, labels, maximum);
-    const trigger = new Node("Thinking effortThinking effort", {
+    const trigger = new Node("Thinking effort", {
+      type: "button",
       id: "current-model-trigger",
+      "aria-controls": "current-model-menu",
+      "data-state": "open",
       "aria-label": "Select ChatGPT model",
-      "data-codex-intelligence-trigger": "true",
+      "data-composer-navigation-target": "reasoning",
       "data-selected-reasoning-effort": "medium",
       "aria-haspopup": "menu",
       "aria-expanded": "true",
@@ -3149,20 +3154,25 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
       "aria-checked": checkedModel === "GPT-6" ? "true" : "false",
       "data-model-selected": checkedModel === "GPT-6" ? "true" : "false",
     });
-    const sol = new Node("GPT-5.6 Sol", {
+    const latest = new Node("Latest", {
+      role: "menuitemradio",
+      "aria-checked": checkedModel === "Latest" ? "true" : "false",
+    });
+    const gpt62 = new Node("GPT-6.2", {
+      role: "menuitemradio",
+      "aria-checked": checkedModel === "GPT-6.2" ? "true" : "false",
+    });
+    const sol = new Node("GPT-5.6 SolLeaving on December 23", {
       role: "menuitemradio",
       "aria-checked": checkedModel === "GPT-5.6 Sol" ? "true" : "false",
     });
-    const gpt55 = new Node("GPT-5.5Leaving on October 14", {
-      role: "menuitemradio",
-      "aria-checked": "false",
-    });
     const modelPanel = new Node("", { "aria-hidden": "true", inert: "", "data-active": "false" }, [
+      latest,
+      gpt62,
       gpt6,
       sol,
-      gpt55,
     ]);
-    const toggle = new Node(checkedModel === "GPT-6" ? "Pro" : "5.6Pro", {
+    const toggle = new Node(`6${dom.announcement.textContent.split(",")[0]}`, {
       role: "menuitem",
       "aria-label": "Select model",
       "data-model-picker-view-toggle": "true",
@@ -3179,19 +3189,27 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
       dom.control,
     ]);
     const simple = new Node("", { "data-model-picker-view": "simple" }, [activePanel, modelPanel]);
-    const menu = new Node("", { role: "menu", "aria-labelledby": trigger.id }, [simple]);
+    const menu = new Node(
+      "",
+      { id: "current-model-menu", role: "menu", "aria-labelledby": trigger.id },
+      [simple],
+    );
     const documentStub = {
-      body: new Node(""),
+      body: new Node("", {}, [new Node("", { tagName: "form" }, [trigger]), menu]),
       getElementById: (id: string) =>
-        id === "slider-announcement" ? dom.announcement : id === "slider-hint" ? hint : null,
+        id === menu.id
+          ? menu
+          : id === "slider-announcement"
+            ? dom.announcement
+            : id === "slider-hint"
+              ? hint
+              : null,
       querySelector: (selector: string) =>
-        selector.includes("data-codex-intelligence-trigger") ? trigger : null,
+        selector.split(",").some((part) => trigger.matches(part.trim())) ? trigger : null,
       querySelectorAll: (selector: string) =>
         selector.includes('role="menu"') || selector.includes("data-radix") ? [menu] : [],
       dispatchEvent: () => true,
     };
-    // Current ChatGPT names its slider container differently from the older
-    // direct-slider layout while keeping the same numeric thumb proof.
     dom.control.setAttribute("data-reasoning-slider", "true");
     dom.control.children.splice(0, dom.control.children.length);
     const currentSlider = new Node("", { "data-model-picker-power-slider": "" }, [dom.thumb]);
@@ -3207,6 +3225,50 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
       label: "Pro",
     });
     expect(dom.keys).toHaveLength(0);
+  });
+
+  it("verifies Pro with the legacy trigger", async () => {
+    const dom = buildCurrentGpt6Picker(4);
+    dom.trigger.setAttribute("data-composer-navigation-target", "");
+    dom.trigger.setAttribute("data-codex-intelligence-trigger", "true");
+    dom.trigger.setAttribute("aria-label", "Velg ChatGPT-modell");
+    await expect(run(dom.documentStub, "pro", "GPT-6")).resolves.toEqual({
+      status: "already-selected",
+      label: "Pro",
+    });
+  });
+
+  it("verifies Pro without either trigger marker", async () => {
+    const dom = buildCurrentGpt6Picker(4);
+    dom.trigger.setAttribute("data-composer-navigation-target", "");
+    await expect(run(dom.documentStub, "pro", "GPT-6")).resolves.toEqual({
+      status: "already-selected",
+      label: "Pro",
+    });
+  });
+
+  it("rejects a 5.6 Pro model button as GPT-6's effort owner", async () => {
+    const dom = buildCurrentGpt6Picker(4);
+    dom.trigger.textContent = "5.6 Pro";
+    expect((await run(dom.documentStub, "pro", "GPT-6")).status).toBe("chip-not-found");
+    expect(dom.keys).toEqual([]);
+  });
+
+  it("verifies Pro with a localized current trigger", async () => {
+    const dom = buildCurrentGpt6Picker(4);
+    dom.trigger.setAttribute("aria-label", "Velg ChatGPT-modell");
+    await expect(run(dom.documentStub, "pro", "GPT-6")).resolves.toEqual({
+      status: "already-selected",
+      label: "Pro",
+    });
+  });
+
+  it.each(["Latest", "GPT-6.2"])("rejects a checked %s radio at Pro", async (model) => {
+    const dom = buildCurrentGpt6Picker(4, model);
+    await expect(run(dom.documentStub, "pro", "GPT-6")).resolves.toMatchObject({
+      status: "selection-unverified",
+    });
+    expect(dom.keys).toEqual([]);
   });
 
   it("moves the current GPT-6 slider to Pro and rejects a checked Sol radio", async () => {
