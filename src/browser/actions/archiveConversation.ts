@@ -341,9 +341,7 @@ async function readAuthenticatedArchiveState(
       if (request.method === "GET" && url.origin === origin && paths.has(url.pathname)) {
         getRequests.add(requestId);
       }
-    } catch {
-      // Ignore unrelated or malformed resource URLs.
-    }
+    } catch {}
   });
   const stopResponse = Client.Network.responseReceived(({ requestId, response }) => {
     if (response.status === 200 && getRequests.has(requestId)) responses.add(requestId);
@@ -369,9 +367,7 @@ async function readAuthenticatedArchiveState(
           };
           const archived = detail.is_archived ?? detail.conversation?.is_archived;
           if (typeof archived === "boolean") return archived;
-        } catch {
-          // Keep waiting for a readable authenticated detail response.
-        }
+        } catch {}
       }
       await new Promise((resolve) => setTimeout(resolve, 150));
     }

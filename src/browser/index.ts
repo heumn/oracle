@@ -680,7 +680,6 @@ function resolveCloseOwnedTabOnComplete(options: {
   archived: boolean;
   keepBrowser: boolean;
 }): boolean {
-  // Archiving never overrides an explicit request to retain the tab.
   return Boolean(options.requested) || (options.archived && !options.keepBrowser);
 }
 
